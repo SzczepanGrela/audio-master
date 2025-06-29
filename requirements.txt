@@ -1,0 +1,11 @@
+PySide6
+PySide6_Addons
+PySide6_Essentials
+#audioop-lts # dla pythona 3.13 i wyzej
+cffi
+numpy
+pip
+pycparser
+pydub
+shiboken6
+sounddevice

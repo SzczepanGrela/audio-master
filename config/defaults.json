@@ -1,0 +1,13 @@
+{
+    "volume_factor": 1.0,
+    "noise_gate_threshold_factor": 0.0,
+    "lowpass_cutoff_hz": 99999,
+    "highpass_cutoff_hz": 0,
+    "resample_hz": 44100,
+    "reverb_factor": 0,
+    "echo_enabled": false,
+    "mono_conversion_enabled": false
+  }
+
+
+
