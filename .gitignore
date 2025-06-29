@@ -1,0 +1,12 @@
+venv/
+__pycache__/
+/.venv/
+/.idea/audiomaster.iml
+/.idea/modules.xml
+/.idea/misc.xml
+/.idea/inspectionProfiles/profiles_settings.xml
+/.idea/vcs.xml
+/ffmpeg/ffmpeg.exe
+/ffmpeg/ffprobe.exe
+/et --hard b6a3fc8
+/packages_AudioMasterPy.png
