@@ -1,9 +1,5 @@
-# W miejscu tego pliku powinien się 
-# znaleźć pobrany "ffmpeg.exe" oraz ffprobe.exe.
+# Local FFmpeg binaries
 
-# https://www.gyan.dev/ffmpeg/builds/
-# wystarczy wersja essentials
-
-# Po pobraniu należy go wypakować, 
-# po czym z folderu bin wyciągnąć pliki .exe
-#
+AudioMaster normally uses `ffmpeg` and `ffprobe` installed in the system
+`PATH`. Windows users may instead place `ffmpeg.exe` and `ffprobe.exe` in this
+directory. The binaries are intentionally excluded from version control.

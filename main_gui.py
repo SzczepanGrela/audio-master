@@ -40,7 +40,7 @@ class MainWindow(QMainWindow):
 
     def _configure_window(self) -> None:
 
-        self.setWindowTitle("AudioMaster-Py")
+        self.setWindowTitle("AudioMaster")
         self.resize(1000, 700)
 
     def _init_core_components(self) -> None:
@@ -222,10 +222,15 @@ class MainWindow(QMainWindow):
 
 
 if __name__ == "__main__":
-    # Ensure FFmpeg is configured before QApplication starts
-    config.ffmpeg_config.configure_ffmpeg()
-
     app = QApplication(sys.argv)
+
+    try:
+        config.ffmpeg_config.configure_ffmpeg()
+    except (FileNotFoundError, ImportError) as exc:
+        logger.error("Cannot start AudioMaster: %s", exc)
+        QMessageBox.critical(None, "AudioMaster - Missing dependency", str(exc))
+        sys.exit(1)
+
     window = MainWindow()
     window.show()
     sys.exit(app.exec())

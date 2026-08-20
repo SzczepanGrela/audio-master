@@ -31,7 +31,7 @@ class MainWindowUI:
 
     def _configure_window(self) -> None:
 
-        self.parent.setWindowTitle("AudioMaster-Py")
+        self.parent.setWindowTitle("AudioMaster")
         self.parent.resize(800, 600)
 
     def _build_ui(self) -> None:
