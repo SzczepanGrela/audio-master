@@ -16,6 +16,9 @@ exporting the result as a WAV or MP3 file.
 - original and processed audio preview
 - parallel processing with progress reporting
 
+AudioMaster processes samples as 16-bit PCM and exports WAV files at that bit
+depth.
+
 ## Requirements
 
 - Python 3.10 or newer
