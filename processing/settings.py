@@ -1,6 +1,5 @@
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Union
 
 from config.defaults_manager import DefaultsManager
@@ -38,7 +37,7 @@ TASK_CONFIGS: List[_TaskConfig] = [
         name=lambda s: f"Noise Gate (thr {s.noise_gate:.2f})",
         should_run=lambda s: s.noise_gate > 0,
         factory=NoiseGate,
-        params=lambda s: {"threshold": s.noise_gate},
+        params=lambda s: {"threshold": s.noise_gate, "sample_rate": s.frame_rate},
     ),
     _TaskConfig(
         name=lambda s: f"Adjust Volume (×{s.volume:.2f})",
@@ -76,7 +75,7 @@ TASK_CONFIGS: List[_TaskConfig] = [
         should_run=lambda s: s.echo_enabled,
         factory=Echo,
         params=lambda s: {
-            "sample_rate": s.frame_rate,
+            "sample_rate": s.resample_rate or s.frame_rate,
             "delay_ms": s.defaults.get_value("echo_delay_ms", 300.0),
             "decay": s.defaults.get_value("echo_decay", 0.5),
             "echo_level": s.defaults.get_value("echo_level", 0.5),
@@ -87,7 +86,7 @@ TASK_CONFIGS: List[_TaskConfig] = [
         should_run=lambda s: s.reverb_mix > 0,
         factory=Reverb,
         params=lambda s: {
-            "sample_rate": s.frame_rate,
+            "sample_rate": s.resample_rate or s.frame_rate,
             "room_size": s.defaults.get_value("reverb_room_size", 0.5),
             "damping": s.defaults.get_value("reverb_damping", 0.7),
             "reverb_level": s.reverb_mix,
