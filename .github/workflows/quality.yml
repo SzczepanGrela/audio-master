@@ -22,3 +22,25 @@ jobs:
 
       - name: Compile Python sources
         run: python -m compileall -q .
+
+  audio-roundtrip:
+    name: Audio round-trip
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install audio dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          python -m pip install -r requirements.txt
+
+      - name: Test WAV and MP3 import and export
+        run: python -m unittest discover -s tests -v

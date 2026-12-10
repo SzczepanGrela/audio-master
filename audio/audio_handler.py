@@ -1,6 +1,7 @@
 
 import logging
 import os
+from pathlib import Path
 from queue import Queue
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -45,9 +46,15 @@ class AudioHandler:
     def _load_audio(self, file_path: str) -> None:
 
         logger.info(f"Loading audio file: {file_path}")
-        segment = AudioSegment.from_file(
-            file_path, parameters=["-accurate_seek", "-loglevel", "quiet"]
-        )
+        parameters = ["-accurate_seek", "-loglevel", "quiet"]
+        if Path(file_path).suffix.lower() == ".wav":
+            with open(file_path, "rb") as source:
+                segment = AudioSegment.from_file(source, format="wav", parameters=parameters)
+        else:
+            segment = AudioSegment.from_file(file_path, parameters=parameters)
+
+        # Match the PCM width used by the processing buffers, preview and WAV export.
+        segment = segment.set_sample_width(np.dtype(np.int16).itemsize)
         self.audio_segment = segment
 
         samples = np.array(segment.get_array_of_samples(), dtype=np.int16)
@@ -100,7 +107,7 @@ class AudioHandler:
         )
 
         # Determine format by file extension
-        format = (
+        export_format = (
             output_path.rsplit(".", 1)[-1].lower()
             if "." in output_path
             else "wav"
@@ -110,41 +117,21 @@ class AudioHandler:
         ffmpeg_params = ["-hide_banner", "-loglevel", "error"]
 
         try:
-            if format == "wav":
-                logger.debug("Exporting WAV with PCM codec")
+            options = {}
+            if export_format == "wav":
+                options["codec"] = "pcm_s16le"
+            elif export_format == "mp3":
+                # Interpolate between 32 kbps at 8 kHz and 192 kbps at 44.1 kHz.
+                ratio = (self.frame_rate - 8000) / (44100 - 8000)
+                bitrate_kbps = max(8, round(32 + (192 - 32) * ratio))
+                options["bitrate"] = f"{bitrate_kbps}k"
+
+            with open(output_path, "w+b") as output:
                 segment.export(
-                    output_path,
-                    format="wav",
-                    codec="pcm_s16le",
-                    parameters=ffmpeg_params
-                )
-            elif format == "mp3":
-
-
-                # we calcualte fitting bitrate, by using interpolation
-                min_sr = 8000
-                max_sr = 44100
-                min_br = 32
-                max_br = 192
-
-
-                ratio = (self.frame_rate - min_sr) / (max_sr - min_sr)
-                bitrate_kbps = min_br + (max_br - min_br) * ratio
-                bitrate_kbps = max(8,int(round(bitrate_kbps)))  # 8kbps is the minimum
-
-                logger.debug(f"Exporting MP3 at {bitrate_kbps}kbps")
-                segment.export(
-                    output_path,
-                    format="mp3",
-                    bitrate=f"{bitrate_kbps}k",
-                    parameters=ffmpeg_params
-                )
-            else:
-                logger.debug(f"Exporting in default format: {format}")
-                segment.export(
-                    output_path,
-                    format=format,
-                    parameters=ffmpeg_params
+                    output,
+                    format=export_format,
+                    parameters=ffmpeg_params,
+                    **options,
                 )
 
             logger.info(f"Audio saved to {output_path}")
