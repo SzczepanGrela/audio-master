@@ -1,6 +1,10 @@
 
 import sys
 import logging
+from multiprocessing import freeze_support
+
+if __name__ == "__main__":
+    freeze_support()
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
@@ -67,12 +71,6 @@ class MainWindow(QMainWindow):
             Qt.UniqueConnection
         )
 
-        # "Apply All" button clicked
-        self.ui.apply_all_button.clicked.connect(
-            self.apply_processing,
-            Qt.UniqueConnection
-        )
-
         # Processing progress updates
         self.processing_controller.processing_progress.connect(
             self._update_progress_bar,
@@ -84,6 +82,9 @@ class MainWindow(QMainWindow):
             self._on_all_done,
             Qt.UniqueConnection
         )
+        self.executor.failed.connect(self._on_processing_failed)
+        self.executor.cancelled.connect(self._on_processing_cancelled)
+        self.ui.cancel_button.clicked.connect(self.executor.cancel)
 
     def handle_file_opened(self) -> None:
 
@@ -131,19 +132,17 @@ class MainWindow(QMainWindow):
         self.set_ui_enabled(False)
         self.ui.set_progress_bar_visible(True)
 
-        # Reset samples and validators
-        self.audio_handler.reset_processed_samples_to_original()
-        fr = self.audio_handler.original_frame_rate
-        self.ui.audio_controls.configure_validators(fr)
+        self.ui.player_controls.reset_player()
+        self._update_progress_bar(0, 1)
 
         try:
-            self.executor.execute_all()
-        except RuntimeError:
-            # Raised when there are no changes to apply
-            self.ui.set_progress_bar_visible(False)
-            logger.info("No changes to apply.")
+            started = self.executor.execute_all()
+        except (RuntimeError, ValueError) as exc:
+            self._on_processing_failed(str(exc))
+            return
+        if not started:
+            self._restore_processing_ui()
             self.statusBar().showMessage("No changes to apply.", 3000)
-            self.set_ui_enabled(True)
 
     def _update_progress_bar(self, processed: int, total: int) -> None:
         if total:
@@ -153,12 +152,22 @@ class MainWindow(QMainWindow):
     def _on_all_done(self) -> None:
 
         logger.info("All processing completed.")
+        self.ui.progress_bar.setValue(100)
+        self._restore_processing_ui()
+
+    def _on_processing_failed(self, message: str) -> None:
+        self._restore_processing_ui()
+        self.show_error("Błąd przetwarzania", message)
+
+    def _on_processing_cancelled(self) -> None:
+        self._restore_processing_ui()
+        self.statusBar().showMessage("Przetwarzanie anulowano.", 3000)
+
+    def _restore_processing_ui(self) -> None:
         self.ui.metadata_view.refresh_current(self.audio_handler)
         self.ui.player_controls.set_audio_handler(self.audio_handler)
-        self.ui.player_controls.reset_player()
-        self.set_ui_enabled(True)
-        self.ui.progress_bar.setValue(100)
         self.ui.set_progress_bar_visible(False)
+        self.set_ui_enabled(True)
 
     def reset_controls_to_defaults(self) -> None:
 
@@ -190,6 +199,13 @@ class MainWindow(QMainWindow):
         self.ui.open_button.setEnabled(enabled)
         self.ui.save_button.setEnabled(enabled)
         self.ui.apply_all_button.setEnabled(enabled)
+        self.ui.cancel_button.setEnabled(not enabled)
+        self.ui.reset_button.setEnabled(enabled)
+        self.ui.set_processed_button.setEnabled(enabled)
+        if not enabled:
+            self.ui.player_controls.play_button.setEnabled(False)
+            self.ui.player_controls.source_button.setEnabled(False)
+            self.ui.player_controls.seek_slider.setEnabled(False)
         self.ui.audio_controls.set_enabled(enabled)
 
     def show_error(self, title: str, message: str, timeout: int = 5000) -> None:
@@ -213,7 +229,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.No,
             )
             if reply == QMessageBox.Yes:
-                self.processing_controller.cleanup()
+                self.executor.cancel()
                 event.accept()
             else:
                 event.ignore()

@@ -23,3 +23,8 @@ Thumbs.db
 
 # Project-local artifacts
 /packages_AudioMasterPy.png
+/dist/
+/build/
+.env
+.env.*
+!.env.example
