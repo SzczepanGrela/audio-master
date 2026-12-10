@@ -51,7 +51,6 @@ class FileController(QObject):
         except Exception as exc:
             logger.exception("Error loading audio file: %s", file_path)
             self._parent.show_error("Błąd wczytywania pliku", str(exc))
-            raise
 
     def save_file(self) -> None:
 
@@ -86,7 +85,6 @@ class FileController(QObject):
         except Exception as exc:
             logger.exception("Error saving audio file: %s", output_path)
             self._parent.show_error("Błąd zapisu pliku", str(exc))
-            raise
 
     def _select_open_file(self) -> Optional[str]:
 

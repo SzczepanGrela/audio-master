@@ -2,18 +2,18 @@
 import logging
 import os
 from pathlib import Path
-from queue import Queue
-from typing import Any, Dict, List, Optional, Tuple, Union
+from tempfile import NamedTemporaryFile
+from typing import Any, Dict, List, Optional, Union
 
-from multiprocessing import Manager, cpu_count
-from multiprocessing.pool import AsyncResult, Pool
+from multiprocessing import get_context
 
 import numpy as np
 from pydub import AudioSegment
 
 from processing.utils import timing_decorator
-from processing.worker_functions import process_chunk_worker
+from processing.processing_steps import StereoToMonoConverter, VolumeScaler
 from audio.chunked_job import ChunkedJob
+from audio.input_limits import MAX_PCM_SAMPLES, MAX_SAMPLE_RATE, decode_limit
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +46,16 @@ class AudioHandler:
     def _load_audio(self, file_path: str) -> None:
 
         logger.info(f"Loading audio file: {file_path}")
-        parameters = ["-accurate_seek", "-loglevel", "quiet"]
+        limit = decode_limit(file_path)
         if Path(file_path).suffix.lower() == ".wav":
             with open(file_path, "rb") as source:
-                segment = AudioSegment.from_file(source, format="wav", parameters=parameters)
+                segment = AudioSegment.from_file(source, format="wav", duration=limit)
         else:
-            segment = AudioSegment.from_file(file_path, parameters=parameters)
+            segment = AudioSegment.from_file(file_path, duration=limit)
+
+        sample_count = int(segment.frame_count()) * segment.channels
+        if not 0 < sample_count <= MAX_PCM_SAMPLES:
+            raise ValueError("The decoded audio is empty or exceeds the sample limit.")
 
         # Match the PCM width used by the processing buffers, preview and WAV export.
         segment = segment.set_sample_width(np.dtype(np.int16).itemsize)
@@ -77,13 +81,13 @@ class AudioHandler:
     def get_properties(self) -> Dict[str, Union[str, int, float]]:
 
         size_bytes = os.path.getsize(self.file_path)
-        num_samples = len(self.original_samples) // self.channels
+        num_samples = len(self.original_samples) // self.original_channels
 
         return {
             "file_name": os.path.basename(self.file_path),
-            "duration_seconds": self.duration_seconds,
-            "frame_rate": self.frame_rate,
-            "channels": self.channels,
+            "duration_seconds": num_samples / self.original_frame_rate,
+            "frame_rate": self.original_frame_rate,
+            "channels": self.original_channels,
             "sample_width": self.sample_width,
             "file_size_mb": round(size_bytes / (1024 * 1024), 2),
             "num_samples": num_samples,
@@ -116,6 +120,8 @@ class AudioHandler:
         # Suppress ffmpeg banner and only show errors
         ffmpeg_params = ["-hide_banner", "-loglevel", "error"]
 
+        destination = Path(output_path)
+        temporary_path: Optional[Path] = None
         try:
             options = {}
             if export_format == "wav":
@@ -126,7 +132,8 @@ class AudioHandler:
                 bitrate_kbps = max(8, round(32 + (192 - 32) * ratio))
                 options["bitrate"] = f"{bitrate_kbps}k"
 
-            with open(output_path, "w+b") as output:
+            with NamedTemporaryFile(dir=destination.parent, delete=False) as output:
+                temporary_path = Path(output.name)
                 segment.export(
                     output,
                     format=export_format,
@@ -134,11 +141,15 @@ class AudioHandler:
                     **options,
                 )
 
+            temporary_path.replace(destination)
             logger.info(f"Audio saved to {output_path}")
 
         except Exception as e:
             logger.error(f"Failed to export audio ({type(e).__name__}): {e}")
             raise
+        finally:
+            if temporary_path is not None:
+                temporary_path.unlink(missing_ok=True)
 
     @timing_decorator
     def finalize_processing(
@@ -173,56 +184,57 @@ class AudioHandler:
         )
         return segment
 
+    def restore_processed_audio(self, segment: AudioSegment) -> None:
+        self.audio_segment = segment
+        self.processed_samples = np.array(segment.get_array_of_samples(), dtype=np.int16)
+        self.frame_rate = segment.frame_rate
+        self.channels = segment.channels
+        self.duration_seconds = segment.frame_count() / segment.frame_rate
+
     @timing_decorator
     def apply_processing_async(
         self,
-        processor_fn: Union[type, Any],
+        processor_cls: type,
+        *,
+        max_workers: int = 4,
         **processing_params: Any
     ) -> ChunkedJob:
-        processor_label = (
-            processor_fn.__name__
-            if isinstance(processor_fn, type)
-            else processor_fn.__class__.__name__
-        )
-        logger.info(f"Starting async processing: {processor_label}")
+        logger.info("Starting async processing: %s", processor_cls.__name__)
         self.processor_params = processing_params.copy()
-        # Determine number of frames per chunk
-        num_procs = cpu_count()
-        total_frames = len(self.processed_samples) // self.channels
-        frames_per_chunk = (total_frames + num_procs - 1) // num_procs
-        step = frames_per_chunk * self.channels
+        frames = self.processed_samples.reshape(-1, self.channels)
+        if len(frames) == 0:
+            raise ValueError("There are no samples to process.")
+        workers = max(1, min(max_workers, 4))
 
-        # Split samples into chunks
-        chunks = [
-            self.processed_samples[i : i + step]
-            for i in range(0, len(self.processed_samples), step)
-        ]
+        rate = processing_params.get("new_rate", self.frame_rate)
+        if not 1 <= rate <= MAX_SAMPLE_RATE:
+            raise ValueError("The requested sample rate exceeds the supported range.")
+        output_frames = max(1, len(frames) * rate // self.frame_rate)
+        if output_frames * self.channels > MAX_PCM_SAMPLES:
+            raise ValueError("The requested output exceeds the decoded sample limit.")
+
+        # Stateful effects need each channel's complete sample history.
+        separate_channels = processor_cls not in (VolumeScaler, StereoToMonoConverter)
+        if separate_channels:
+            chunks = list(frames.T)
+        else:
+            chunks = [part.reshape(-1) for part in np.array_split(frames, min(workers, len(frames)))]
+
+        params = dict(processing_params)
+        params.pop("new_channels", None)
+        if processor_cls is StereoToMonoConverter:
+            params["channels"] = self.channels
         self._last_chunk_count = len(chunks)
 
-        manager = Manager()
-        progress_queue: Queue = manager.Queue()
-
-        def make_processor() -> Any:
-            return processor_fn() if isinstance(processor_fn, type) else processor_fn
-
-        tasks: List[Tuple] = [
-            (
-                chunks[i],
-                make_processor(),
-                processing_params,
-                i,
-                progress_queue,
-            )
-            for i in range(self._last_chunk_count)
-        ]
-        pool: Pool = Pool(processes=num_procs)
-        future: AsyncResult = pool.map_async(process_chunk_worker, tasks)
-        return ChunkedJob(
-            pool=pool,
-            future=future,
-            queue=progress_queue,
-            total=self._last_chunk_count,
-        )
+        pool = get_context("spawn").Pool(processes=min(workers, len(chunks)))
+        try:
+            processor = processor_cls()
+            futures = [pool.apply_async(processor.process, (chunk,), params) for chunk in chunks]
+        except BaseException:
+            pool.terminate()
+            pool.join()
+            raise
+        return ChunkedJob(pool, futures, separate_channels)
 
 
     def reset_processed_samples_to_original(self) -> None:

@@ -113,7 +113,12 @@ class MainWindowUI:
             """
         )
         self.apply_all_button.clicked.connect(self.parent.apply_processing)
-        self.main_layout.addWidget(self.apply_all_button)
+        self.cancel_button = QPushButton("Anuluj przetwarzanie", self.parent)
+        self.cancel_button.setEnabled(False)
+        row = QHBoxLayout()
+        row.addWidget(self.apply_all_button, 1)
+        row.addWidget(self.cancel_button)
+        self.main_layout.addLayout(row)
 
     def _build_player_controls(self) -> None:
 

@@ -1,0 +1,9 @@
+# Release environment for Python 3.12–3.14 on Linux and Windows.
+audioop-lts==0.2.2; python_version >= "3.13"
+cffi==2.1.1
+numpy==2.5.2
+pycparser==3.0
+pydub==0.25.1
+PySide6-Essentials==6.11.2
+shiboken6==6.11.2
+sounddevice==0.5.6

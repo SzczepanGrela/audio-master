@@ -124,7 +124,7 @@ class Resampler(metaclass=ProcessorMeta):
             return samples
 
         ratio = new_rate / old_rate
-        new_length = int(samples.size * ratio)
+        new_length = max(1, samples.size * new_rate // old_rate)
         out = np.zeros(new_length, dtype=np.float32)
 
         for i in range(new_length):

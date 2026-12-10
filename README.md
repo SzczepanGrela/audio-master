@@ -14,10 +14,35 @@ exporting the result as a WAV or MP3 file.
 - sample-rate conversion and mono conversion
 - echo and reverb effects
 - original and processed audio preview
-- parallel processing with progress reporting
+- background processing with progress reporting and cancellation
 
-AudioMaster processes samples as 16-bit PCM and exports WAV files at that bit
-depth.
+AudioMaster processes samples as 16-bit PCM and exports WAV at that bit depth.
+An input can be up to 128 MiB and decode to up to 20 million samples across all
+channels. The application accepts sample rates up to 192 kHz and up to eight
+channels. Processing uses at most four workers. Cancelling or failing an effect
+chain restores the previously processed audio.
+
+## Desktop releases
+
+Download the versioned ZIP and `SHA256SUMS` from the
+[GitHub releases](https://github.com/SzczepanGrela/audio-master/releases) page.
+Run `sha256sum -c SHA256SUMS` on Linux. On Windows, use
+`Get-FileHash .\AudioMaster-v0.1.0.zip -Algorithm SHA256` and compare the
+displayed value with `SHA256SUMS` for the version you downloaded.
+
+The archive contains the application and its pinned Python dependency list.
+Install Python 3.12, 3.13 or 3.14 and the system dependencies below. Extract the
+archive, open its directory, and create and activate a virtual environment as
+shown in the installation section. Then run:
+
+```bash
+python -m pip install --only-binary=:all: -r requirements-release.txt
+python main_gui.py
+```
+
+GitHub Actions verifies the same archive on Ubuntu 24.04 and Windows x64 before
+publishing it. The release includes the app source and does not bundle Python
+or FFmpeg.
 
 ## Requirements
 

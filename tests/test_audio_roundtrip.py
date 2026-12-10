@@ -4,6 +4,7 @@ import unittest
 import wave
 from pathlib import Path
 from struct import iter_unpack
+from unittest.mock import patch
 
 import numpy as np
 
@@ -93,3 +94,17 @@ class AudioRoundTripTests(unittest.TestCase):
         self.assertEqual(exported.channels, 1)
         self.assertAlmostEqual(exported.duration_seconds, 0.5, delta=0.05)
         self.assertGreater(int(np.max(np.abs(exported.original_samples))), 6000)
+
+    def test_failed_export_keeps_existing_file(self):
+        source = self.directory / "source.wav"
+        target = self.directory / "existing.wav"
+        write_wave(source, [0, 8192, -8192] * 64, sample_width=2)
+        target.write_bytes(b"existing file")
+        audio = AudioHandler(str(source))
+
+        with patch("pydub.AudioSegment.export", side_effect=ValueError("Encoder failed")):
+            with self.assertRaisesRegex(ValueError, "Encoder failed"):
+                audio.save_audio(str(target))
+
+        self.assertEqual(target.read_bytes(), b"existing file")
+        self.assertEqual(set(self.directory.iterdir()), {source, target})
